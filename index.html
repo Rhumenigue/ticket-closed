@@ -22,6 +22,11 @@
   button:focus-visible,input:focus-visible { outline:3px solid var(--water); outline-offset:2px; }
   #keys { display:grid; grid-template-columns:auto 1fr; gap:5px 14px; font-size:14px; margin-top:18px; }
   #keys b { color:var(--water); }
+  #tip { font-size:14px; line-height:1.45; margin-top:14px; color:#ffd84a; }
+  #pow { position:absolute; left:50%; bottom:104px; transform:translateX(-50%); display:flex; gap:10px; }
+  #pow div { min-width:128px; padding:8px 12px 9px; border-radius:7px; background:rgba(4,40,54,.88); font-size:16px; text-align:center; }
+  #pow i { display:block; height:6px; margin-top:6px; border-radius:3px; }
+  #got { position:absolute; left:50%; top:30%; transform:translateX(-50%); font-size:34px; opacity:0; white-space:nowrap; }
   #share { margin-top:16px; font-size:14px; line-height:1.5; user-select:text; }
   #share b { color:var(--stamp); font-size:17px; }
   #msg { min-height:18px; margin-top:10px; font-size:14px; color:#ffc2b3; }
@@ -61,7 +66,7 @@
   <div id="hp"><b id="hpn">100</b> <span>HP</span><div id="bar"><i id="hpb"></i></div></div>
   <div id="ammo"><b id="am">30</b> <span>/ 30</span></div>
   <div id="reload" class="hidden">Reloading<div id="rbar"><i id="rb"></i></div></div>
-  <div id="feed"></div>
+  <div id="feed"></div><div id="pow"></div><div id="got"></div>
   <div id="dead" class="hidden"><div id="stamp">Ticket Closed</div><div id="by"></div></div>
   <div id="score" class="hidden"><table><thead><tr><th>Player</th><th>Tickets closed</th><th>Deaths</th></tr></thead><tbody id="rows"></tbody></table></div>
 </div>
@@ -71,10 +76,12 @@
   <label for="sens">Mouse sensitivity</label><input id="sens" type="range" min="0.3" max="3" step="0.1" value="1">
   <button id="play">Play</button>
   <div id="msg" role="status"></div>
-  <div id="keys"><b>WASD</b><span>Move</span><b>Space</b><span>Jump, or swim up</span><b>Mouse</b><span>Aim and shoot (hold for auto)</span><b>R</b><span>Reload, 2 seconds</span><b>Tab</b><span>Scoreboard</span></div>
+  <div id="keys"><b>WASD</b><span>Move</span><b>Space</b><span>Jump, or swim up</span><b>C or Shift</b><span>Hold to crouch: smaller target, steadier aim</span><b>Mouse</b><span>Aim and shoot (hold for auto)</span><b>R</b><span>Reload, 2 seconds</span><b>Tab</b><span>Scoreboard</span></div>
+  <p id="tip">Shoot crates to break them. Each one drops a power: walk over it.</p>
   <div id="share"></div>
 </form></div>
 <script src="three.min.js"></script>
+<script src="crates.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id), T = THREE, rnd = (a, b) => a + Math.random() * (b - a);
@@ -82,7 +89,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 
 /* ---------- rules ---------- */
-const MAG = 30, RELOAD = 2, FIRE = 0.1, SPEED = 7, JUMP = 7.6, GRAV = 20, R = 0.35, H = 1.8, EYE = 1.62, WATER = -0.35, STEP = 0.5;
+const MAG = 30, RELOAD = 2, FIRE = 0.1, SPEED = 7, JUMP = 7.6, GRAV = 20, R = 0.35, H = 1.8, EYE = 1.62, WATER = -0.35, STEP = 0.5, LOW = 1.15, LOW_EYE = 0.98;
+// index = power number sent by the server
+const POWERS = [null, { name: 'Speed', css: '#ffd84a', hex: 0xffd84a, time: 10 }, { name: '+50 HP', css: '#2fd67b', hex: 0x2fd67b, time: 0 }, { name: 'Double damage', css: '#ff5a36', hex: 0xff5a36, time: 10 }, { name: 'Endless ammo', css: '#7fd4ff', hex: 0x3aa8ff, time: 10 }, { name: 'Invisible', css: '#d9b8ff', hex: 0xb06be0, time: 8 }];
 
 /* ---------- scene ---------- */
 let renderer, no3d = false;
@@ -175,21 +184,21 @@ for (let x = -16; x <= 16; x += 8) for (const z of [-7, 7]) box(x - 2, 8.94, z -
 for (const x of [-12, -4]) { twin(x - .5, 0, 9.5, x + .5, 9, 10.5, 'white'); twin(x - .5, 0, -10.5, x + .5, 9, -9.5, 'white'); }
 // pool: corner steps, island, floating rings of rope
 for (let i = 0; i < 5; i++) twin(-11 + i * .8, -2.4, -6, -10.2 + i * .8, -.4 - i * .4, -3.2, 'pool');
-box(-2.2, -2.4, -1.6, 2.2, .3, 1.6, 'band'); box(-.7, .3, -.7, .7, 1.6, .7, 'crate');
+box(-2.2, -2.4, -1.6, 2.2, .3, 1.6, 'band'); 
 for (let i = 0; i < 9; i++) for (const s of [-1, 1]) { const x = s * (3 + i * .85); box(x - .28, WATER - .1, -.1, x + .28, WATER + .12, .1, i % 2 ? 'white' : 'red', false); }
 // balconies
 twin(-24, 3.2, -16, -19.5, 3.5, 16, 'deck');
 twin(-19.7, 3.5, -13, -19.5, 4.5, -1.5, 'red'); twin(-19.7, 3.5, 1.5, -19.5, 4.5, 13.3, 'red');
 for (const z of [-8, 0, 8]) twin(-20.1, 0, z - .3, -19.5, 3.2, z + .3, 'white');
 for (let i = 0; i < 10; i++) twin(-12.75 - i * .75, 0, 13.5, -12 - i * .75, .35 * (i + 1), 16, 'deck');
-twin(-19.4, 0, -16, -17.6, 2.3, -14.2, 'crate'); twin(-17.6, 0, -16, -16.4, 1.15, -14.8, 'crate');
-twin(-23, 3.5, -4.5, -21.8, 4.7, -3.3, 'blue'); twin(-23.2, 3.5, 5, -22, 4.7, 6.2, 'crate');
+
+
 // cover under the balconies and on the decks
 twin(-24, 0, -7, -23, 2.1, -1, 'steel'); twin(-19.9, 0, 2.6, -19.6, 1.3, 5.4, 'red'); twin(-19.9, 0, -5.4, -19.6, 1.3, -2.6, 'red');
-twin(-22.5, 0, 9, -21, 1.4, 10.5, 'blue');
-twin(-16.2, 0, -2.2, -14.8, 1.4, -.8, 'crate'); twin(-16.2, 0, -.8, -14.8, 1.4, .6, 'crate'); twin(-16.1, 1.4, -1.4, -14.9, 2.6, -.2, 'crate');
-twin(-8.7, 0, 8.2, -7.3, 1.4, 9.6, 'blue'); twin(-1.5, 0, 8, -.1, 1.4, 9.4, 'crate'); twin(-.1, 0, 8.3, 1, 1.1, 9.4, 'crate');
-twin(-2.8, 0, 13, 2.8, 2.1, 13.4, 'band'); twin(6.6, 0, 12.4, 8, 1.4, 13.8, 'crate'); twin(7, 0, 7.8, 8.4, 1.4, 9.2, 'blue');
+
+
+
+twin(-2.8, 0, 13, 2.8, 2.1, 13.4, 'band'); 
 for (const x of [-9, -6.8]) { twin(x, .22, 11.6, x + .9, .4, 13.6, 'white'); twin(x, .4, 13.4, x + .9, 1, 13.6, 'white'); }
 // diving boards
 twin(8.6, 1.2, 1.6, 13.6, 1.35, 2.7, 'steel'); twin(12.2, 0, 1.7, 13, 1.2, 2.6, 'white'); twin(13.6, 0, 1.6, 14.5, .65, 2.7, 'white');
@@ -229,8 +238,8 @@ water.rotation.x = -Math.PI / 2; water.position.y = WATER; scene.add(water);
 const SPAWNS = [[-22, 0, -12], [22, 0, 12], [-22, 0, 14], [22, 0, -14], [-21, 3.5, 0], [21, 3.5, 0], [-9.5, 0, 14.8], [9.5, 0, -14.8], [-10, 0, -13], [10, 0, 13], [0, 0, 14.8], [0, 0, -14.8]];
 
 /* ---------- collision and rays ---------- */
-function blocked(x, y, z) {
-  for (const b of solids) if (x + R > b[0] && x - R < b[3] && y + H > b[1] && y < b[4] && z + R > b[2] && z - R < b[5]) return b;
+function blocked(x, y, z, h = me.h) {
+  for (const b of solids) if (x + R > b[0] && x - R < b[3] && y + h > b[1] && y < b[4] && z + R > b[2] && z - R < b[5]) return b;
   return null;
 }
 function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
@@ -243,17 +252,18 @@ function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
   return lo;
 }
 function castShot(o, d) {
-  let best = 100, target = 0, part = 0;
-  for (const b of solids) { const t = rayBox(o, d, ...b); if (t >= 0 && t < best) best = t; }
+  let best = 100, target = 0, part = 0, crate = -1;
+  for (const b of solids) { const t = rayBox(o, d, ...b); if (t >= 0 && t < best) { best = t; crate = b.crate === undefined ? -1 : b.crate; } }
   for (const p of players.values()) {
     if (p.id === me.id || !p.alive || !p.placed) continue;
     const { x, y, z } = p.root.position;
-    for (const [k, r, a, b] of [[2, .27, 1.42, 1.95], [1, .42, .7, 1.42], [0, .27, 0, .7]]) {
+    const d0 = (p.low || 0) * .5;
+    for (const [k, r, a, b] of [[2, .27, 1.42 - d0, 1.95 - d0], [1, .42, .7 - d0, 1.42 - d0], [0, .27, 0, .7 - d0]]) {
       const t = rayBox(o, d, x - r, y + a, z - r, x + r, y + b, z + r);
-      if (t >= 0 && t < best) { best = t; target = p.id; part = k; }
+      if (t >= 0 && t < best) { best = t; target = p.id; part = k; crate = -1; }
     }
   }
-  return { dist: best, target, part };
+  return { dist: best, target, part, crate };
 }
 
 /* ---------- characters ---------- */
@@ -308,8 +318,63 @@ gunScene.add(new T.HemisphereLight(0xffffff, 0x7fb4bb, 2.6)); const gl = new T.D
 buildGun(hand); part(hand, .1, .1, .34, .03, -.16, .2, SKIN); part(hand, .1, .1, .36, -.12, -.1, -.22, SKIN).rotation.y = -.5; hand.scale.setScalar(.72); gunScene.add(hand);
 const muzzle = new T.Mesh(new T.SphereGeometry(.06, 7, 6), new T.MeshBasicMaterial({ color: 0xfff1a8 })); muzzle.position.set(0, .02, -.8); muzzle.visible = false; hand.add(muzzle);
 
+/* ---------- crates and powers ---------- */
+const crates = CRATES.map((c, i) => {
+  const m = new T.Mesh(unit, MATS[c[6]].m.clone()), solid = c.slice(0, 6); solid.crate = i;
+  m.scale.set(c[3] - c[0], c[4] - c[1], c[5] - c[2]); m.position.set((c[0] + c[3]) / 2, (c[1] + c[4]) / 2, (c[2] + c[5]) / 2);
+  m.castShadow = m.receiveShadow = true; scene.add(m); solids.push(solid);
+  return { i, m, solid, state: 0, item: null, asked: 0 };
+});
+const has = n => me.powers[n] > clock;
+// state 0 = whole (extra = damage steps), 1 = broken with a power waiting (extra = power), 2 = broken and empty
+function setCrate(i, state, extra, quiet) {
+  const c = crates[i]; if (!c) return;
+  const was = c.state, at = solids.indexOf(c.solid); c.state = state;
+  if (c.item && state !== 1) { scene.remove(c.item); c.item.traverse(o => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } }); c.item = null; }
+  if (state === 0) {
+    c.m.visible = true; c.m.material.color.setScalar(1 - extra * .22); if (at < 0) solids.push(c.solid);
+    if (was !== 0 && me.alive && blocked(me.x, me.y, me.z) === c.solid) { me.y = c.solid[4] + .001; me.vy = 0; }
+  } else {
+    c.m.visible = false; if (at >= 0) solids.splice(at, 1);
+    if (was === 0 && !quiet) { burst(c); noise(.35, 700, .8 * near(c.m.position)); }
+    if (state === 1 && !c.item && POWERS[extra]) {
+      const g = new T.Group(), p = POWERS[extra], b = new T.Mesh(unit, new T.MeshLambertMaterial({ color: p.hex, emissive: p.hex, emissiveIntensity: .45 }));
+      b.scale.setScalar(.42); g.add(b); g.box = b; const t = label(p.name, p.css, '#06282f', .3); t.position.y = .62; g.add(t);
+      g.position.set(c.m.position.x, c.solid[1] + .55, c.m.position.z); scene.add(g); c.item = g;
+    }
+  }
+  if ((was === 0) !== (state === 0)) renderer.shadowMap.needsUpdate = true;
+}
+function burst(c) {
+  for (let i = 0; i < 16; i++) {
+    const m = new T.Mesh(unit, c.m.material); m.scale.set(rnd(.08, .3), rnd(.05, .1), rnd(.15, .5)); m.rotation.set(rnd(0, 6), rnd(0, 6), 0);
+    m.position.set(rnd(c.solid[0], c.solid[3]), rnd(c.solid[1], c.solid[4]), rnd(c.solid[2], c.solid[5])); scene.add(m);
+    fx.push({ o: m, t: rnd(.5, 1), v: new T.Vector3(rnd(-3, 3), rnd(1, 5), rnd(-3, 3)) });
+  }
+}
+let gotV = 0;
+function gain(id, n, hp) {
+  const p = POWERS[n], pl = players.get(id); if (!p || !pl) return;
+  if (id !== me.id) { if (n === 5) pl.hideUntil = clock + p.time; return; }
+  if (n === 2) { me.hp = hp; hud(); } else me.powers[n] = clock + p.time;
+  if (n === 4) { me.reload = 0; me.ammo = MAG; hud(); }
+  $('got').textContent = p.name; $('got').style.color = p.css; gotV = 1.6; beep(660, .1, .1); setTimeout(() => beep(990, .16, .1), 90);
+}
+let powKey = '';
+function updateCrates(dt) {
+  for (const c of crates) if (c.item) {
+    c.item.box.rotation.y += dt * 2.4; c.item.box.position.y = Math.sin(clock * 3 + c.i) * .08;
+    const q = c.item.position;
+    if (me.id && me.alive && Math.hypot(q.x - me.x, q.z - me.z) < 1.1 && Math.abs(q.y - me.y - .7) < 1.5 && clock > c.asked) { c.asked = clock + .4; send('G|' + c.i); }
+  }
+  gotV = Math.max(0, gotV - dt); $('got').style.opacity = Math.min(1, gotV * 2);
+  const on = [1, 3, 4, 5].filter(has), key = on.join();
+  if (key !== powKey) { powKey = key; $('pow').replaceChildren(...on.map(n => { const d = document.createElement('div'), b = document.createElement('i'); d.textContent = POWERS[n].name; b.style.background = POWERS[n].css; d.append(b); return d; })); }
+  on.forEach((n, k) => { $('pow').children[k].lastChild.style.width = (me.powers[n] - clock) / POWERS[n].time * 100 + '%'; });
+}
+
 /* ---------- effects ---------- */
-const fx = [], tracerMat = new T.LineBasicMaterial({ color: 0xfff3b8, transparent: true, opacity: .75 }), chipMats = { hit: new T.MeshBasicMaterial({ color: 0xff5a36 }), wall: new T.MeshBasicMaterial({ color: 0xf6fbfb }) };
+const fx = [], tracerMat = new T.LineBasicMaterial({ color: 0xfff3b8, transparent: true, opacity: .75 }), chipMats = { hit: new T.MeshBasicMaterial({ color: 0xff5a36 }), wall: new T.MeshBasicMaterial({ color: 0xf6fbfb }), wood: new T.MeshBasicMaterial({ color: 0xc98f4e }) };
 function shotFx(a, b, kind) {
   const g = new T.BufferGeometry().setFromPoints([a, b]), l = new T.Line(g, tracerMat); scene.add(l);
   fx.push({ o: l, t: .05, end: () => g.dispose() });
@@ -341,7 +406,7 @@ function sayClosed(volume) {
 
 /* ---------- state ---------- */
 const players = new Map();
-const me = { id: 0, x: 0, y: 5, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: false, hp: 100, alive: false, ammo: MAG, reload: 0, cool: 0, kick: 0, eye: 0, bob: 0, deadT: 0 };
+const me = { id: 0, x: 0, y: 5, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: false, hp: 100, alive: false, ammo: MAG, reload: 0, cool: 0, kick: 0, eye: 0, bob: 0, deadT: 0, h: H, low: 0, powers: {} };
 const keys = {}; let ws, firing = false, locked = false, sens = Number(store.get('tc_sens')) || 1, painV = 0, hitV = 0, clock = 0;
 
 function spawn() {
@@ -350,16 +415,16 @@ function spawn() {
     let d = 40; for (const p of players.values()) if (p.id !== me.id && p.alive && p.placed) d = Math.min(d, Math.hypot(p.root.position.x - s[0], p.root.position.z - s[2]));
     d += Math.random() * 6; if (d > score) { score = d; best = s; }
   }
-  Object.assign(me, { x: best[0], y: best[1], z: best[2], vx: 0, vy: 0, vz: 0, yaw: Math.atan2(best[0], best[2]), pitch: 0, hp: 100, alive: true, ammo: MAG, reload: 0, kick: 0, eye: 0, deadT: 0 });
+  Object.assign(me, { x: best[0], y: best[1], z: best[2], vx: 0, vy: 0, vz: 0, yaw: Math.atan2(best[0], best[2]), pitch: 0, hp: 100, alive: true, ammo: MAG, reload: 0, kick: 0, eye: 0, deadT: 0, h: H, low: 0, powers: {} });
   firing = false; $('dead').classList.add('hidden'); hud(); sendPos();
 }
 const send = m => { if (ws && ws.readyState === 1) ws.send(m); };
 const f2 = v => v.toFixed(3);
-function sendPos() { if (me.alive) send(['P', f2(me.x), f2(me.y), f2(me.z), f2(me.yaw), f2(me.pitch), me.reload > 0 ? 1 : 0].join('|')); }
+function sendPos() { if (me.alive) send(['P', f2(me.x), f2(me.y), f2(me.z), f2(me.yaw), f2(me.pitch), (me.reload > 0 ? 1 : 0) + (me.h === LOW ? 2 : 0)].join('|')); }
 setInterval(sendPos, 50);
 
 function hud() {
-  $('hpn').textContent = me.hp; $('hpb').style.width = me.hp + '%'; $('hpb').style.background = me.hp > 50 ? '#2fd67b' : me.hp > 25 ? '#ffc928' : '#ff5a36';
+  $('hpn').textContent = me.hp; $('hpb').style.width = Math.min(100, me.hp) + '%'; $('hpb').style.background = me.hp > 100 ? '#7fd4ff' : me.hp > 50 ? '#2fd67b' : me.hp > 25 ? '#ffc928' : '#ff5a36';
   $('am').textContent = me.ammo; $('am').style.color = me.ammo <= 5 ? '#ff8f75' : '';
 }
 function feed(text) { const d = document.createElement('div'); d.textContent = text; $('feed').append(d); while ($('feed').children.length > 5) $('feed').firstChild.remove(); setTimeout(() => d.remove(), 6000); }
@@ -385,12 +450,14 @@ function connect(name) {
 function handle(m) {
   const id = Number(m[1]), p = players.get(id);
   if (m[0] === 'F') ws.full = true, ws.close();
-  else if (m[0] === 'W') { me.id = id; $('hud').classList.remove('hidden'); $('msg').textContent = ''; setTimeout(spawn, 120); if (locked) hideMenu(); else showMenu('You are in. Click Play to grab the mouse.'); }
+  else if (m[0] === 'W') { me.id = id; for (const c of crates) setCrate(c.i, 0, 0, true); $('hud').classList.remove('hidden'); $('msg').textContent = ''; setTimeout(spawn, 120); if (locked) hideMenu(); else showMenu('You are in. Click Play to grab the mouse.'); }
   else if (m[0] === 'N') { const n = { id, name: m[2], kills: +m[3], deaths: +m[4], alive: m[5] === '1', buf: [], swing: 0, fall: 0 }; if (id !== me.id) { makeAvatar(n); feed(n.name + ' joined'); } players.set(id, n); board(); }
+  else if (m[0] === 'C') { setCrate(id, +m[2], +m[3], m[4] === '1'); return; }
   else if (!p) return;
+  else if (m[0] === 'G') gain(id, +m[2], +m[3]);
   else if (m[0] === 'Q') { feed(p.name + ' left'); freeAvatar(p); players.delete(id); board(); }
   else if (m[0] === 'P') {
-    const s = { t: clock, x: +m[2], y: +m[3], z: +m[4], yaw: +m[5], pitch: +m[6], reload: m[7] === '1' };
+    const s = { t: clock, x: +m[2], y: +m[3], z: +m[4], yaw: +m[5], pitch: +m[6], reload: !!(m[7] & 1), low: m[7] & 2 ? 1 : 0 };
     if (!p.placed) { p.placed = true; p.buf = []; p.root.position.set(s.x, s.y, s.z); p.root.rotation.y = s.yaw; }
     p.buf.push(s); if (p.buf.length > 20) p.buf.shift();
   }
@@ -406,8 +473,8 @@ function handle(m) {
   else if (m[0] === 'K') {
     const k = players.get(Number(m[2])); p.alive = false; p.deaths = +m[3]; if (k) k.kills = +m[4]; board();
     feed(`${k ? k.name : '?'} closed ${p.name}'s ticket${m[5] === '2' ? ' (headshot)' : ''}`);
-    if (id === me.id) { me.alive = false; me.deadT = 0; me.reload = 0; firing = false; me.killer = k ? k.name : 'someone'; $('dead').classList.remove('hidden'); sayClosed(1); }
-    else { p.fall = 0; p.bubble.visible = true; p.tag.visible = false; sayClosed(k && k.id === me.id ? 1 : .6 * near(p.root.position)); }
+    if (id === me.id) { me.alive = false; me.deadT = 0; me.reload = 0; me.powers = {}; firing = false; me.killer = k ? k.name : 'someone'; $('dead').classList.remove('hidden'); sayClosed(1); }
+    else { p.fall = 0; p.hideUntil = 0; p.bubble.visible = true; p.tag.visible = false; sayClosed(k && k.id === me.id ? 1 : .6 * near(p.root.position)); }
   }
   else if (m[0] === 'R') {
     p.alive = true;
@@ -419,13 +486,13 @@ function handle(m) {
 const v0 = new T.Vector3(), v1 = new T.Vector3();
 function reload() { if (me.alive && me.reload <= 0 && me.ammo < MAG) { me.reload = RELOAD; noise(.06, 2500, .35, 'highpass'); } }
 function shoot() {
-  me.cool = FIRE; me.ammo--;
-  const moving = Math.hypot(me.vx, me.vz) / SPEED, spread = .004 + moving * .012 + (me.ground ? 0 : .02) + me.kick * .1;
+  me.cool = FIRE; if (!has(4)) me.ammo--;
+  const moving = Math.hypot(me.vx, me.vz) / SPEED, spread = .004 + moving * .012 + (me.ground ? 0 : .02) + me.kick * .1 - me.low * .002;
   v1.set(rnd(-spread, spread), rnd(-spread, spread), -1).normalize().applyEuler(camera.rotation);
   const o = camera.position, h = castShot(o, v1), end = o.clone().addScaledVector(v1, h.dist);
   v0.set(.16, -.14, -.7).applyEuler(camera.rotation).add(o);
-  shotFx(v0, end, h.target ? 'hit' : 'wall'); noise(.2, 1900, .55); muzzle.visible = true; me.flash = .04;
-  send(['S', f2(o.x), f2(o.y), f2(o.z), f2(end.x), f2(end.y), f2(end.z), h.target, h.part].join('|'));
+  shotFx(v0, end, h.target ? 'hit' : h.crate >= 0 ? 'wood' : 'wall'); noise(.2, 1900, .55); muzzle.visible = true; me.flash = .04;
+  send(['S', f2(o.x), f2(o.y), f2(o.z), f2(end.x), f2(end.y), f2(end.z), h.target, h.part, h.crate + 1].join('|'));
   me.kick = Math.min(me.kick + .035, .12); me.pitch = clamp(me.pitch + .006, -1.55, 1.55); me.yaw += rnd(-.004, .004);
   if (me.ammo === 0) reload(); hud();
 }
@@ -441,17 +508,20 @@ function moveSide(dx, dz) {
 function physics(dt) {
   const inPool = Math.abs(me.x) < 11 && Math.abs(me.z) < 6; me.swim = inPool && me.y < WATER - .8;
   const on = locked && me.alive, f = on ? (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) : 0, s = on ? (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) : 0;
-  const n = Math.hypot(f, s) || 1, sp = SPEED * (me.swim ? .6 : 1), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw);
+  const duck = on && (keys.KeyC || keys.ShiftLeft || keys.ShiftRight);
+  if (duck) me.h = LOW; else if (me.h !== H && !blocked(me.x, me.y + .001, me.z, H)) me.h = H;
+  me.low += ((me.h === LOW ? 1 : 0) - me.low) * (1 - Math.exp(-14 * dt));
+  const n = Math.hypot(f, s) || 1, sp = SPEED * (me.swim ? .6 : me.h === LOW ? .5 : 1) * (has(1) ? 1.5 : 1), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw);
   const tx = (-sn * f + cs * s) / n * sp, tz = (-cs * f - sn * s) / n * sp, k = 1 - Math.exp(-(me.ground || me.swim ? 14 : 4) * dt);
   me.vx += (tx - me.vx) * k; me.vz += (tz - me.vz) * k;
   const jump = on && keys.Space;
   if (me.swim) {
-    me.vy += ((jump ? 4.2 : -1.2) - me.vy) * (1 - Math.exp(-6 * dt));
+    me.vy += ((jump ? 4.2 : duck ? -3.6 : -1.2) - me.vy) * (1 - Math.exp(-6 * dt));
     if (jump && me.y > WATER - 1.15) { me.vy = JUMP; noise(.3, 900, .25); }   // kick out of the water
   } else { me.vy -= GRAV * dt; if (jump && me.ground) { me.vy = JUMP; me.ground = false; } }
   moveSide(me.vx * dt, 0); moveSide(0, me.vz * dt);
   const ny = me.y + me.vy * dt, b = blocked(me.x, ny, me.z), wasGround = me.ground; me.ground = false;
-  if (b) { if (me.vy <= 0) { me.y = b[4]; me.ground = true; if (!wasGround && me.vy < -6) noise(.1, 300, .25); } else me.y = b[1] - H - .001; me.vy = 0; } else me.y = ny;
+  if (b) { if (me.vy <= 0) { me.y = b[4]; me.ground = true; if (!wasGround && me.vy < -6) noise(.1, 300, .25); } else me.y = b[1] - me.h - .001; me.vy = 0; } else me.y = ny;
   if (me.y < -10) { me.x = 0; me.y = 1; me.z = 9; me.vy = 0; }
 }
 
@@ -460,7 +530,7 @@ function updatePlayers(dt) {
   const at = clock - .1;
   for (const p of players.values()) {
     if (p.id === me.id) continue;
-    p.root.visible = p.placed === true; p.blob.visible = p.root.visible && p.alive;
+    p.root.visible = p.placed === true && !(p.alive && p.hideUntil > clock); p.blob.visible = p.placed === true && p.alive;
     if (!p.placed) continue;
     const pos = p.root.position, ox = pos.x, oz = pos.z, b = p.buf;
     if (p.alive && b.length) {
@@ -469,11 +539,11 @@ function updatePlayers(dt) {
       pos.set(a.x + (c.x - a.x) * k, a.y + (c.y - a.y) * k, a.z + (c.z - a.z) * k);
       p.root.rotation.y = a.yaw + Math.atan2(Math.sin(c.yaw - a.yaw), Math.cos(c.yaw - a.yaw)) * k;
       const pitch = a.pitch + (c.pitch - a.pitch) * k; p.head.rotation.x = pitch * .7; p.arms[0].rotation.set(1.25 + pitch, 0, .5); p.arms[1].rotation.set(1.2 + pitch, 0, -.25);
-      p.gun.rotation.x = pitch - (c.reload ? .7 : 0);
+      p.gun.rotation.x = pitch - (c.reload ? .7 : 0); p.low = (p.low || 0) + (c.low - (p.low || 0)) * (1 - Math.exp(-14 * dt));
     }
     const v = Math.hypot(pos.x - ox, pos.z - oz) / Math.max(dt, .001); p.swing += Math.min(v, 9) * dt * 1.9;
-    const amp = clamp(v / 7, 0, 1) * .75; p.legs[0].rotation.x = Math.sin(p.swing) * amp; p.legs[1].rotation.x = -Math.sin(p.swing) * amp;
-    p.fall = p.alive ? 0 : Math.min(1, p.fall + dt * 3); p.body.rotation.x = p.fall * p.fall * Math.PI / 2; p.body.position.y = p.fall * .18;
+    const amp = clamp(v / 7, 0, 1) * .75; const low = p.alive ? p.low || 0 : 0; p.legs[0].rotation.x = Math.sin(p.swing) * amp * (1 - low * .6) + low * 1.25; p.legs[1].rotation.x = -Math.sin(p.swing) * amp * (1 - low * .6) - low * 1.2; p.tag.position.y = 2.25 - low * .5;
+    p.fall = p.alive ? 0 : Math.min(1, p.fall + dt * 3); p.body.rotation.x = p.fall * p.fall * Math.PI / 2; p.body.position.y = p.fall * .18 - low * .5;
     let floor = -3; for (const s of solids) if (pos.x > s[0] && pos.x < s[3] && pos.z > s[2] && pos.z < s[5] && s[4] <= pos.y + .3 && s[4] > floor) floor = s[4];
     p.blob.position.set(pos.x, floor + .015, pos.z);
     p.flashT = (p.flashT || 0) - dt; p.flash.visible = p.flashT > 0;
@@ -489,7 +559,7 @@ function frame(now) {
     else { me.deadT += real; $('by').innerText = `Closed by ${me.killer || ''}\nReopening in ${Math.max(1, Math.ceil(3 - me.deadT))}`; }
     me.eye *= Math.exp(-14 * dt); me.kick *= Math.exp(-9 * dt); me.cool -= real; me.flash = (me.flash || 0) - dt; muzzle.visible = me.flash > 0;
     const drop = me.alive ? 0 : Math.min(1, me.deadT * 3);
-    camera.position.set(me.x, me.y + EYE + me.eye - drop * 1.3, me.z); camera.rotation.set(me.pitch + me.kick * .25, me.yaw, drop * .9);
+    camera.position.set(me.x, me.y + EYE - me.low * (EYE - LOW_EYE) + me.eye - drop * 1.3, me.z); camera.rotation.set(me.pitch + me.kick * .25, me.yaw, drop * .9);
     if (me.reload > 0) { me.reload -= real; $('rb').style.width = (1 - me.reload / RELOAD) * 100 + '%'; if (me.reload <= 0) { me.ammo = MAG; me.reload = 0; noise(.05, 3000, .4, 'highpass'); hud(); } }
     $('reload').classList.toggle('hidden', !(me.reload > 0));
     if (firing && me.alive && locked && me.reload <= 0 && me.cool <= 0) { if (me.ammo > 0) shoot(); else reload(); }
@@ -498,7 +568,7 @@ function frame(now) {
     const dip = me.reload > 0 ? Math.sin(Math.min(1, (RELOAD - me.reload) / RELOAD) * Math.PI) : 0;
     hand.position.set(.24 + Math.cos(me.bob) * .012 * sp, -.22 - Math.abs(Math.sin(me.bob)) * .014 * sp - dip * .16, -.42 + me.kick * .7); hand.rotation.set(me.kick * .5 - dip * .7, .04, dip * .5);
   } else { const a = now / 14000; camera.position.set(Math.sin(a) * 15, 5.2, Math.cos(a) * 11); camera.lookAt(0, .5, 0); }
-  updatePlayers(dt);
+  updatePlayers(dt); updateCrates(dt);
   for (let i = fx.length - 1; i >= 0; i--) { const e = fx[i]; e.t -= dt; if (e.v) { e.v.y -= 12 * dt; e.o.position.addScaledVector(e.v, dt); } if (e.t <= 0) { scene.remove(e.o); if (e.end) e.end(); fx.splice(i, 1); } }
   painV = Math.max(0, painV - dt * 2); hitV = Math.max(0, hitV - dt * 5); $('pain').style.opacity = painV * .8; $('hit').style.opacity = hitV;
   waterTex.offset.set(Math.sin(now / 2600) * .08, now / 24000 % 1);
