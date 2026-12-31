@@ -427,7 +427,7 @@ function makeRoom() {
   }
   function follow() {
     reset(); const g = gen, p = peer = new Peer(window.TC_PEER || {});
-    again(12000);
+    timer = setTimeout(() => { net.trouble('timeout', 9); connect(); }, 12000);
     p.on('open', () => {
       if (g !== gen) return;
       const c = p.connect(ROOM_ID, { serialization: 'json', reliable: false });
