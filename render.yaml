@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: ticket-closed
+    runtime: node
+    plan: free
+    region: singapore
+    branch: server
+    buildCommand: echo "nothing to build"
+    startCommand: node server.js
+    healthCheckPath: /info
