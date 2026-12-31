@@ -76,8 +76,8 @@
   <label for="sens">Mouse sensitivity</label><input id="sens" type="range" min="0.3" max="3" step="0.1" value="1">
   <button id="play">Play</button>
   <div id="msg" role="status"></div>
-  <div id="keys"><b>WASD</b><span>Move</span><b>Space</b><span>Jump, or swim up</span><b>C or Shift</b><span>Hold to crouch: smaller target, steadier aim</span><b>Mouse</b><span>Aim and shoot (hold for auto)</span><b>R</b><span>Reload, 2 seconds</span><b>Tab</b><span>Scoreboard</span></div>
-  <p id="tip">Shoot crates to break them. Each one drops a power: walk over it.</p>
+  <div id="keys"><b>WASD</b><span>Move</span><b>Space</b><span>Jump, or swim up</span><b>Ctrl or C</b><span>Hold to crouch: smaller target, steadier aim</span><b>Shift</b><span>Hold to walk slowly</span><b>Mouse</b><span>Aim and shoot (hold for auto)</span><b>R</b><span>Reload, 2 seconds</span><b>Tab</b><span>Scoreboard</span></div>
+  <p id="tip">Blue crates hide a power. Break one and walk over it: speed, +50 HP, double damage, endless ammo or invisibility. Wooden crates break too, but they are only cover.</p>
   <div id="share"></div>
 </form></div>
 <script src="three.min.js"></script>
@@ -508,10 +508,10 @@ function moveSide(dx, dz) {
 function physics(dt) {
   const inPool = Math.abs(me.x) < 11 && Math.abs(me.z) < 6; me.swim = inPool && me.y < WATER - .8;
   const on = locked && me.alive, f = on ? (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) : 0, s = on ? (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) : 0;
-  const duck = on && (keys.KeyC || keys.ShiftLeft || keys.ShiftRight);
+  const duck = on && (keys.KeyC || keys.ControlLeft || keys.ControlRight), walk = on && (keys.ShiftLeft || keys.ShiftRight);
   if (duck) me.h = LOW; else if (me.h !== H && !blocked(me.x, me.y + .001, me.z, H)) me.h = H;
   me.low += ((me.h === LOW ? 1 : 0) - me.low) * (1 - Math.exp(-14 * dt));
-  const n = Math.hypot(f, s) || 1, sp = SPEED * (me.swim ? .6 : me.h === LOW ? .5 : 1) * (has(1) ? 1.5 : 1), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw);
+  const n = Math.hypot(f, s) || 1, sp = SPEED * (me.swim ? .6 : me.h === LOW ? .5 : walk ? .45 : 1) * (has(1) ? 1.5 : 1), sn = Math.sin(me.yaw), cs = Math.cos(me.yaw);
   const tx = (-sn * f + cs * s) / n * sp, tz = (-cs * f - sn * s) / n * sp, k = 1 - Math.exp(-(me.ground || me.swim ? 14 : 4) * dt);
   me.vx += (tx - me.vx) * k; me.vz += (tz - me.vz) * k;
   const jump = on && keys.Space;
@@ -583,7 +583,15 @@ addEventListener('resize', resize); resize(); requestAnimationFrame(frame);
 /* ---------- input and menu ---------- */
 function showMenu(text) { $('menu').classList.remove('hidden'); $('play').disabled = false; $('play').textContent = me.id ? 'Resume' : 'Play'; $('namebox').classList.toggle('hidden', !!me.id); $('msg').textContent = text || ''; }
 function hideMenu() { $('menu').classList.add('hidden'); if (document.activeElement) document.activeElement.blur(); }
-function grab() { try { const r = $('view').requestPointerLock(); if (r && r.catch) r.catch(() => { if (me.id) showMenu('The browser held the mouse. Wait a second and click Resume.'); }); } catch { showMenu('This browser cannot grab the mouse. Use Chrome or Edge on a computer.'); } }
+// Ctrl+W closes the tab on Windows and Linux. Chrome and Edge only give that key to the page in full screen.
+const onMac = /Mac/.test(navigator.platform), GAME_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'KeyR', 'KeyT', 'KeyN', 'Tab', 'Space', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight'];
+function guardKeys() {
+  if (onMac || !navigator.keyboard || !navigator.keyboard.lock || !document.fullscreenEnabled) return;
+  const lock = () => navigator.keyboard.lock(GAME_KEYS).catch(() => {});
+  if (document.fullscreenElement) lock(); else document.documentElement.requestFullscreen().then(lock).catch(() => {});
+}
+addEventListener('beforeunload', e => { if (locked && me.id) e.preventDefault(); });   // last resort: ask before closing
+function grab() { try { const r = $('view').requestPointerLock(); guardKeys(); if (r && r.catch) r.catch(() => { if (me.id) showMenu('The browser held the mouse. Wait a second and click Resume.'); }); } catch { showMenu('This browser cannot grab the mouse. Use Chrome or Edge on a computer.'); } }
 $('name').value = store.get('tc_name') || ''; $('sens').value = sens;
 $('sens').oninput = () => { sens = Number($('sens').value); store.set('tc_sens', sens); };
 $('card').onsubmit = e => {
@@ -595,12 +603,12 @@ document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === $('view'); firing = false; for (const k in keys) keys[k] = false;
   if (locked && me.id) hideMenu(); else if (!locked && me.id) showMenu('Paused. You can still be hit.');
 });
-addEventListener('mousemove', e => { if (!locked || !me.alive) return; const k = .0022 * sens; me.yaw -= clamp(e.movementX, -300, 300) * k; me.pitch = clamp(me.pitch - clamp(e.movementY, -300, 300) * k, -1.55, 1.55); });
-addEventListener('mousedown', e => { if (locked && e.button === 0) firing = true; }); addEventListener('mouseup', e => { if (e.button === 0) firing = false; });
+addEventListener('mousemove', e => { if (!locked || !me.alive || Math.abs(e.movementX) > 500 || Math.abs(e.movementY) > 500) return; const k = .0022 * sens; me.yaw -= clamp(e.movementX, -300, 300) * k; me.pitch = clamp(me.pitch - clamp(e.movementY, -300, 300) * k, -1.55, 1.55); });
+addEventListener('mousedown', e => { if (locked && (e.button === 0 || (e.button === 2 && onMac && e.ctrlKey))) firing = true; }); addEventListener('mouseup', e => { if (e.button === 0 || e.button === 2) firing = false; });
 addEventListener('contextmenu', e => { if (locked) e.preventDefault(); });
 addEventListener('keydown', e => {
-  if (!locked) return; if (!e.ctrlKey && !e.metaKey) e.preventDefault(); keys[e.code] = true;
-  if (e.code === 'KeyR') reload(); if (e.code === 'Tab') { e.preventDefault(); board(); $('score').classList.remove('hidden'); }
+  if (!locked || e.metaKey) return; e.preventDefault(); keys[e.code] = true;
+  if (e.code === 'KeyR' && !e.repeat) reload(); if (e.code === 'Tab') { e.preventDefault(); board(); $('score').classList.remove('hidden'); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Tab') $('score').classList.add('hidden'); });
 addEventListener('blur', () => { firing = false; for (const k in keys) keys[k] = false; $('score').classList.add('hidden'); });

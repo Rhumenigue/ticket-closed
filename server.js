@@ -11,14 +11,14 @@ const files = {
 };
 const clients = new Set();
 
-// Crates: 3 hits break one, it leaves a random power, and it comes back later.
+// Crates: 3 hits break one, and it comes back later. Only blue ones leave a power.
 const CRATE_HITS = 3, CRATE_BACK = 30000, DOUBLE_TIME = 10000, MAX_HP = 150;
 const crates = require('./crates.js').map(b => ({ b, state: 0, hits: 0, power: 0, back: 0 }));
 for (const c of crates) c.under = crates.filter(o => o !== c && Math.abs(o.b[4] - c.b[1]) < .01 && o.b[0] < c.b[3] && o.b[3] > c.b[0] && o.b[2] < c.b[5] && o.b[5] > c.b[2]);
 const crateMsg = (i, quiet) => { const c = crates[i]; return `C|${i}|${c.state}|${c.state === 0 ? c.hits : c.state === 1 ? c.power : 0}|${quiet ? 1 : 0}`; };
 function breakCrate(i) {
-  const c = crates[i];
-  Object.assign(c, { state: 1, hits: 0, power: 1 + Math.floor(Math.random() * 5), back: Date.now() + CRATE_BACK });
+  const c = crates[i], blue = c.b[6] === 'blue';
+  Object.assign(c, { state: blue ? 1 : 2, hits: 0, power: blue ? 1 + Math.floor(Math.random() * 5) : 0, back: Date.now() + CRATE_BACK });
   broadcast(crateMsg(i));
   crates.forEach((o, j) => { if (o.state === 0 && o.under.length && o.under.every(u => u.state !== 0)) breakCrate(j); });
 }
